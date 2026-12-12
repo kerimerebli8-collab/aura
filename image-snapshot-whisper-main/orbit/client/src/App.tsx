@@ -1,5 +1,6 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import PwaInstallButton from "@/components/PwaInstallButton";
 import NotFound from "@/pages/NotFound";
 import { Route, Router as WouterRouter, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -106,6 +107,7 @@ function AppChrome() {
 
   return <>
     <OrbitLaunchScreen />
+    <PwaInstallButton />
     <Toaster richColors closeButton theme={resolvedTheme} />
     <TooltipProvider>
       <WouterRouter base={routerBase}>

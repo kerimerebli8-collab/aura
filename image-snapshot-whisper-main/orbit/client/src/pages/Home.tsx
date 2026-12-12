@@ -1,7 +1,14 @@
 import { useAuth } from "@/_core/hooks/useAuth";
+import AiProviderSetup from "@/components/AiProviderSetup";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/contexts/ThemeContext";
 import { trpc } from "@/lib/trpc";
+import {
+  readAiProviderConfig,
+  requestAiReply,
+  type AiProviderConfig,
+  type AiProviderId,
+} from "@/lib/aiProviders";
 import VoiceMode from "./VoiceMode";
 import { connectorCatalog } from "@/data/connectorCatalog";
 import { Streamdown } from "streamdown";
@@ -734,6 +741,8 @@ export default function Home() {
   const [attachments, setAttachments] = useState<string[]>([]);
   const [attachmentPayloads, setAttachmentPayloads] = useState<AttachmentPayload[]>([]);
   const [model, setModel] = useState<ModelKey>("gpt-4o");
+  const [providerConfig, setProviderConfig] = useState<AiProviderConfig | null>(() => readAiProviderConfig());
+  const [aiSetupOpen, setAiSetupOpen] = useState(false);
   const [thinkingMode, setThinkingMode] = useState<ThinkingMode>("strong");
   const [systemRole, setSystemRole] = useState<SystemRole>("Senior Software Engineer");
   const [searchTerm, setSearchTerm] = useState("");
@@ -835,6 +844,15 @@ export default function Home() {
     window.localStorage.setItem("orbit-appearance", JSON.stringify(appearance));
     document.documentElement.style.setProperty("--orbit-accent", appearance.accent);
   }, [appearance]);
+
+  useEffect(() => {
+    try {
+      const seen = window.localStorage.getItem("orbit-ai-onboarding-seen") === "true";
+      if (!seen && !providerConfig) setAiSetupOpen(true);
+    } catch {
+      setAiSetupOpen(true);
+    }
+  }, [providerConfig]);
 
   useEffect(() => {
     setSidebarCollapsed(appearance.sidebarCollapsed);
@@ -1114,12 +1132,35 @@ export default function Home() {
     setShowJump(false);
     setMicActive(false);
 
+    const systemInstruction = systemRoles.find((item) => item.name === systemRole)?.description || "You are ORBİT: clear, thoughtful, and action-oriented.";
+    const directMessages = [
+      { role: "system" as const, content: `You are ORBİT. ${systemInstruction}` },
+      ...messagesForServer,
+      {
+        role: "user" as const,
+        content: typeof userContent === "string"
+          ? userContent
+          : userContent.map((part) => part.type === "text" ? part.text : "[image attachment]").join("\n"),
+      },
+    ];
+
+    if (providerConfig) {
+      void requestAiReply(providerConfig, directMessages)
+        .then((content) => beginStreaming(content, assistantId))
+        .catch((error) => {
+          console.error("[ORBİT] Provider reply failed", error);
+          toast.warning("Seçilmiş AI beyninə qoşulmadı", { description: error instanceof Error ? error.message : "API açarını yenidən yoxlayın." });
+          beginStreaming(demoReply(prompt, systemRole, webEnabled), assistantId);
+        });
+      return;
+    }
+
     replyMutation.mutate(
       {
         model,
         reasoningMode: thinkingMode,
         webSearch: webEnabled,
-        systemInstruction: systemRoles.find((item) => item.name === systemRole)?.description || "You are ORBİT: clear, thoughtful, and action-oriented.",
+        systemInstruction,
         messages: [...messagesForServer, { role: "user", content: userContent }],
         attachments: userMessage.attachments ? JSON.stringify(userMessage.attachments) : undefined,
       },
@@ -1132,6 +1173,20 @@ export default function Home() {
         },
       },
     );
+  }
+
+  function closeAiSetup() {
+    try {
+      window.localStorage.setItem("orbit-ai-onboarding-seen", "true");
+    } catch {
+      // The setup remains optional when storage is unavailable.
+    }
+    setAiSetupOpen(false);
+  }
+
+  function handleAiProviderSaved(provider: AiProviderId) {
+    setProviderConfig(readAiProviderConfig());
+    toast.success(`${provider === "openrouter" ? "OpenRouter" : provider === "groq" ? "Groq" : "Google Gemini"} beyninə qoşuldu`);
   }
 
   function prepareExport(message: ChatMessage, target: ExportTarget) {
@@ -1313,7 +1368,8 @@ export default function Home() {
                     <ModelLogo model={item.id} size="sm" /><span className="flex-1"><span className="block text-xs font-semibold text-zinc-100">{item.label}</span><span className="block text-[10px] text-zinc-500">{item.description}</span></span>{model === item.id && <Check className="h-3.5 w-3.5 text-violet-300" />}
                   </button>)}
                   <div className="mx-1.5 my-1.5 h-px bg-white/[0.07]" />
-                  <p className="px-2 pb-1 text-[10px] leading-relaxed text-zinc-500">Model identifiers are resolved server-side. Meta AI uses the configured provider adapter.</p>
+                  <button type="button" onClick={() => { setModelMenuOpen(false); setAiSetupOpen(true); }} className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.07]"><span className="grid h-8 w-8 place-items-center rounded-lg bg-violet-400/15 text-violet-200"><Sparkles className="h-4 w-4" /></span><span className="flex-1"><span className="block text-xs font-semibold text-zinc-100">AI beynini qur</span><span className="block text-[10px] text-zinc-500">{providerConfig ? "API açarını dəyiş və ya yoxla" : "Pulsuz provider və API açarı əlavə et"}</span></span><ChevronRight className="h-3.5 w-3.5 text-zinc-600" /></button>
+                  <p className="px-2 pb-1 pt-1 text-[10px] leading-relaxed text-zinc-500">API açarı yalnız bu brauzerdə saxlanır və seçilmiş provayderlə birbaşa işləyir.</p>
                 </div>
               )}
             </div>
@@ -1384,6 +1440,7 @@ export default function Home() {
         </div>
       </main>
 
+      <AiProviderSetup open={aiSetupOpen} onClose={closeAiSetup} onSaved={handleAiProviderSaved} />
       {settingsOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-2 backdrop-blur-sm" onMouseDown={() => setSettingsOpen(false)}><section className="flex h-[min(820px,calc(100dvh-1rem))] w-full max-w-5xl flex-col overflow-hidden rounded-[22px] border border-white/10 bg-[#202020] shadow-2xl shadow-black/70 sm:flex-row" onMouseDown={(event) => event.stopPropagation()}><aside className="flex max-h-[190px] w-full shrink-0 flex-col overflow-hidden border-b border-white/[0.08] bg-[#1d1d1d] p-3 sm:max-h-none sm:w-[250px] sm:border-b-0 sm:border-r"><div className="flex items-center justify-between"><button onClick={() => setSettingsOpen(false)} aria-label="Close settings" className="grid h-11 w-11 place-items-center rounded-xl bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]"><X className="h-5 w-5" /></button></div><label className="mt-4 flex h-11 items-center gap-2 rounded-full border border-white/15 px-3 text-zinc-500 focus-within:border-white/30"><Search className="h-4 w-4" /><input value={settingsSearch} onChange={(event) => setSettingsSearch(event.target.value)} placeholder="Ayarları ara" className="min-w-0 flex-1 bg-transparent text-sm text-zinc-200 outline-none placeholder:text-zinc-500" /></label><nav className="quiet-scrollbar mt-3 min-h-0 space-y-1 overflow-y-auto">{[{ label: "Genel", icon: Settings2 }, { label: "Bildirimler", icon: Volume2 }, { label: "Kişiselleştirme", icon: SunMoon }, { label: "Eklentiler", icon: Zap }, { label: "Ses", icon: Mic }, { label: "Profil", icon: UserRound }, { label: "Faturalama", icon: CreditCard }, { label: "Kullanım", icon: BarChart3 }, { label: "Analiz", icon: Activity }, { label: "Veri kontrolleri", icon: Database }, { label: "Depolama", icon: FolderOpen }, { label: "Korumalar", icon: ShieldCheck }, { label: "Hesap güvenliği ve ...", icon: ShieldCheck }, { label: "Ebeveyn kontrolleri", icon: UserRound }, { label: "Güvenilir kişi", icon: Check }].filter((item) => item.label.toLowerCase().includes(settingsSearch.toLowerCase())).map((item) => <button key={item.label} onClick={() => setSettingsSection(item.label)} className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left text-sm ${settingsSection === item.label ? "bg-white/[0.12] text-zinc-50" : "text-zinc-300 hover:bg-white/[0.06]"}`}><item.icon className="h-5 w-5 shrink-0 text-zinc-300" />{item.label}</button>)}</nav></aside><main className="quiet-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"><h2 className="text-[22px] font-medium text-zinc-50">{settingsSection}</h2><div className="mt-6 h-px bg-white/[0.12]" />{settingsSection === "Profil" ? <div className="max-w-5xl space-y-5">
   <div className="relative overflow-hidden rounded-[28px] border border-white/[0.12] bg-[#171717] shadow-[0_24px_90px_rgba(0,0,0,0.35)]">
     <div className="relative h-44 overflow-hidden sm:h-52" style={{ backgroundImage: profileCover, backgroundSize: "cover", backgroundPosition: "center" }}>
