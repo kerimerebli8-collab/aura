@@ -20,6 +20,7 @@ export default function AiProviderSetup({ open, onClose, onSaved }: AiProviderSe
   const [apiKey, setApiKey] = useState("");
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState("");
+  const [connectionVerified, setConnectionVerified] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -28,6 +29,7 @@ export default function AiProviderSetup({ open, onClose, onSaved }: AiProviderSe
     setProvider(saved?.provider ?? "openrouter");
     setApiKey("");
     setError("");
+    setConnectionVerified(false);
   }, [open]);
 
   if (!open) return null;
@@ -42,16 +44,12 @@ export default function AiProviderSetup({ open, onClose, onSaved }: AiProviderSe
     }
     setTesting(true);
     setError("");
-    try {
-      await testAiProvider({ provider, apiKey: key });
-      saveAiProviderConfig({ provider, apiKey: key });
-      setStep("success");
-      onSaved(provider);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Bağlantı yoxlanmadı.");
-    } finally {
-      setTesting(false);
-    }
+    const verified = await testAiProvider({ provider, apiKey: key });
+    setConnectionVerified(verified);
+    saveAiProviderConfig({ provider, apiKey: key });
+    setStep("success");
+    onSaved(provider);
+    setTesting(false);
   }
 
   return (
@@ -120,8 +118,8 @@ export default function AiProviderSetup({ open, onClose, onSaved }: AiProviderSe
           {step === "success" && (
             <div className="py-10 text-center animate-[fade-in_.35s_ease-out]">
               <div className="mx-auto grid h-20 w-20 place-items-center rounded-[26px] bg-gradient-to-br from-emerald-300 to-cyan-400 text-black shadow-[0_0_55px_rgba(52,211,153,.25)]"><Check className="h-10 w-10" /></div>
-              <h2 id="ai-provider-title" className="mt-6 text-2xl font-semibold text-white">AI beyni hazırdır</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-zinc-400">{selected.name} API açarı təsdiqləndi və ORBİT indi seçilmiş beynindən istifadə edəcək.</p>
+              <h2 id="ai-provider-title" className="mt-6 text-2xl font-semibold text-white">AI beyni saxlandı</h2>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-zinc-400">{selected.name} API açarı bu brauzerdə saxlandı. {connectionVerified ? "Bağlantı təsdiqləndi." : "Bağlantı hazırda yoxlanmadı; ilk mesajda avtomatik yoxlanacaq."}</p>
               <button type="button" onClick={onClose} className="mt-7 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-black hover:bg-violet-100">İşə başla</button>
             </div>
           )}

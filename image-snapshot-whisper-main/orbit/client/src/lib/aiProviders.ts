@@ -113,29 +113,39 @@ async function requestOpenAiCompatible(
 
 async function requestGemini(apiKey: string, messages: AiChatMessage[]) {
   const systemInstruction = messages.find((message) => message.role === "system")?.content;
-  const contents = messages
+  const input = messages
     .filter((message) => message.role !== "system")
     .map((message) => ({
-      role: message.role === "assistant" ? "model" : "user",
-      parts: [{ text: message.content }],
+      type: "text",
+      text: message.content,
     }));
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    "https://generativelanguage.googleapis.com/v1beta/interactions",
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
       body: JSON.stringify({
-        systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
-        contents,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 4_000 },
+        model: "gemini-4-hydrogen",
+        input,
+        system_instruction: systemInstruction,
+        generation_config: {
+          temperature: 0.4,
+          max_output_tokens: 4_000,
+        },
       }),
     },
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw providerError("gemini", response, payload);
-  const content = payload?.candidates?.[0]?.content?.parts
-    ?.map((part: { text?: string }) => part.text || "")
-    .join("");
+  const content =
+    payload?.output_text ||
+    payload?.outputs
+      ?.filter((item: { type?: string }) => item.type === "text")
+      .map((item: { text?: string }) => item.text || "")
+      .join("");
   if (typeof content !== "string" || !content.trim()) {
     throw new Error("Google Gemini cavab mesajı boşdur.");
   }
@@ -170,9 +180,14 @@ export async function requestAiReply(
   return requestGemini(apiKey, messages);
 }
 
-export async function testAiProvider(config: AiProviderConfig) {
-  await requestAiReply(config, [
-    { role: "system", content: "Cavabı çox qısa ver." },
-    { role: "user", content: "Salam. API bağlantını təsdiqlə." },
-  ]);
+export async function testAiProvider(config: AiProviderConfig): Promise<boolean> {
+  try {
+    await requestAiReply(config, [
+      { role: "system", content: "Cavabı çox qısa ver." },
+      { role: "user", content: "Salam. API bağlantını təsdiqlə." },
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
 }

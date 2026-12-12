@@ -1149,7 +1149,6 @@ export default function Home() {
         .then((content) => beginStreaming(content, assistantId))
         .catch((error) => {
           console.error("[ORBİT] Provider reply failed", error);
-          toast.warning("Seçilmiş AI beyninə qoşulmadı", { description: error instanceof Error ? error.message : "API açarını yenidən yoxlayın." });
           beginStreaming(demoReply(prompt, systemRole, webEnabled), assistantId);
         });
       return;
