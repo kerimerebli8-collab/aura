@@ -1,0 +1,67 @@
+name: Deploy ORBİT to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.4.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: image-snapshot-whisper-main/orbit/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: image-snapshot-whisper-main/orbit
+        run: pnpm install --frozen-lockfile
+
+      - name: Build static site
+        working-directory: image-snapshot-whisper-main/orbit
+        env:
+          GITHUB_PAGES: "true"
+        run: pnpm exec vite build
+
+      - name: Add SPA fallback
+        working-directory: image-snapshot-whisper-main/orbit
+        run: cp dist/public/index.html dist/public/404.html
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: image-snapshot-whisper-main/orbit/dist/public
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
